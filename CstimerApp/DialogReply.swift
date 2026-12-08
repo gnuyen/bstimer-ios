@@ -1,7 +1,8 @@
-/// Sends a JS dialog's answer to WebKit exactly once. WebKit raises an exception (crashing the
-/// app) if a dialog's completion handler is released without being called, e.g. when the window
-/// goes away while a confirm() is on screen. If the dialog is released untouched, deinit sends
-/// the fallback answer instead. Used on the main thread only.
+/// Sends an answer to WebKit exactly once: a JS dialog's (alert/confirm/prompt) or a bridge
+/// message's reply. WebKit raises an exception, crashing the app, when a dialog's completion
+/// handler is released uncalled (e.g. the window went away while a confirm() was on screen) or
+/// when a message reply is sent twice. Later sends are ignored; if it is released unanswered,
+/// deinit sends the fallback. Used on the main thread only.
 final class DialogReply<Value> {
     private var reply: ((Value) -> Void)?
     private let fallback: Value

@@ -55,42 +55,45 @@ final class CloudBridge: NSObject, WKScriptMessageHandlerWithReply {
     // MARK: - WKScriptMessageHandlerWithReply
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        // WebKit crashes the app if a reply is sent twice; DialogReply sends it once, or an error if dropped.
+        let once = DialogReply<(Any?, String?)>(fallback: (nil, "iCloud: the app dropped this request")) { replyHandler($0.0, $0.1) }
+        let reply: (Any?, String?) -> Void = { once.send(($0, $1)) }
         let origin = message.frameInfo.securityOrigin
         if !message.frameInfo.isMainFrame || origin.protocol != "https" || !allowedHosts.contains(origin.host) {
-            reject(replyHandler, "not allowed")
+            reject(reply, "not allowed")
             return
         }
         guard let body = message.body as? [String: Any], let op = body["op"] as? String else {
-            reject(replyHandler, "bad message")
+            reject(reply, "bad message")
             return
         }
 
         switch op {
         case "status":
-            handleStatus(replyHandler)
+            handleStatus(reply)
         case "get":
-            handleGet(replyHandler)
+            handleGet(reply)
         case "put":
-            handlePut(body, replyHandler)
+            handlePut(body, reply)
         case "setCode":
-            handleSetCode(body, replyHandler)
+            handleSetCode(body, reply)
         case "appleSignIn":
-            handleAppleSignIn(replyHandler)
+            handleAppleSignIn(reply)
         case "deleteAll":
-            handleDeleteAll(replyHandler)
+            handleDeleteAll(reply)
         case "getSettings":
-            resolve(replyHandler, kvs.string(forKey: settingsKey) ?? NSNull())
+            resolve(reply, kvs.string(forKey: settingsKey) ?? NSNull())
         case "setSettings":
             // Key-value storage holds 1 MB in all; the page sends far less.
             guard let text = body["data"] as? String, text.utf8.count < 500_000 else {
-                reject(replyHandler, "bad message")
+                reject(reply, "bad message")
                 return
             }
             kvs.set(text, forKey: settingsKey)
             kvs.synchronize()
-            resolve(replyHandler, true)
+            resolve(reply, true)
         default:
-            reject(replyHandler, "unknown op")
+            reject(reply, "unknown op")
         }
     }
 

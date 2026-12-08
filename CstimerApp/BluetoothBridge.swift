@@ -172,53 +172,56 @@ final class BluetoothBridge: NSObject, WKScriptMessageHandlerWithReply, CBCentra
     // MARK: - WKScriptMessageHandlerWithReply
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        // WebKit crashes the app if a reply is sent twice; DialogReply sends it once, or an error if dropped.
+        let once = DialogReply<(Any?, String?)>(fallback: (nil, "AbortError: The app dropped this request")) { replyHandler($0.0, $0.1) }
+        let reply: (Any?, String?) -> Void = { once.send(($0, $1)) }
         let origin = message.frameInfo.securityOrigin
         if !message.frameInfo.isMainFrame || origin.protocol != "https" || !allowedHosts.contains(origin.host) {
-            reject(replyHandler, "SecurityError", "Origin not allowed")
+            reject(reply, "SecurityError", "Origin not allowed")
             return
         }
         guard let body = message.body as? [String: Any], let op = body["op"] as? String else {
-            reject(replyHandler, "NotSupportedError", "Unknown op")
+            reject(reply, "NotSupportedError", "Unknown op")
             return
         }
         switch op {
         case "getAvailability":
-            handleGetAvailability(replyHandler)
+            handleGetAvailability(reply)
         case "requestDevice":
-            handleRequestDevice(body, replyHandler)
+            handleRequestDevice(body, reply)
         case "connect":
-            handleConnect(body, replyHandler)
+            handleConnect(body, reply)
         case "disconnect":
-            handleDisconnect(body, replyHandler)
+            handleDisconnect(body, reply)
         case "getPrimaryServices":
-            handleGetPrimaryServices(body, replyHandler)
+            handleGetPrimaryServices(body, reply)
         case "getCharacteristics":
-            handleGetCharacteristics(body, replyHandler)
+            handleGetCharacteristics(body, reply)
         case "readValue":
-            handleReadValue(body, replyHandler)
+            handleReadValue(body, reply)
         case "writeValue":
-            handleWriteValue(body, replyHandler)
+            handleWriteValue(body, reply)
         case "startNotifications":
-            handleStartNotifications(body, replyHandler)
+            handleStartNotifications(body, reply)
         case "stopNotifications":
-            handleStopNotifications(body, replyHandler)
+            handleStopNotifications(body, reply)
         case "watchAdvertisements":
-            handleWatchAdvertisements(body, replyHandler)
+            handleWatchAdvertisements(body, reply)
         case "unwatchAdvertisements":
-            handleUnwatchAdvertisements(body, replyHandler)
+            handleUnwatchAdvertisements(body, reply)
         case "setKeepAwake":
             keepAwake = (body["on"] as? Bool) ?? false
             UIApplication.shared.isIdleTimerDisabled = keepAwake
-            resolve(replyHandler)
+            resolve(reply)
         case "userActivity":
             // The page already sends at most one every 5 s; this guards against a page that doesn't.
             if Date().timeIntervalSince(lastActivityRestart) >= 2 {
                 restartIdleTimer()
                 lastActivityRestart = Date()
             }
-            resolve(replyHandler)
+            resolve(reply)
         default:
-            reject(replyHandler, "NotSupportedError", "Unknown op \(op)")
+            reject(reply, "NotSupportedError", "Unknown op \(op)")
         }
     }
 
