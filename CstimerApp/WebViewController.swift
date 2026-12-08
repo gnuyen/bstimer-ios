@@ -301,38 +301,41 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
     // MARK: - WKUIDelegate
     
     func webView(_ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let reply = DialogReply<Void>(fallback: ()) { _ in completionHandler() }
         let presenter = topPresentedController()
         if let presenter = presenter {
             let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
             let okAction = UIAlertAction(title: "OK", style: .default) { _ in
-                completionHandler()
+                reply.send(())
             }
             alert.addAction(okAction)
             presenter.present(alert, animated: true)
         } else {
-            completionHandler()
+            reply.send(())
         }
     }
     
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let reply = DialogReply(fallback: false, completionHandler)
         let presenter = topPresentedController()
         if let presenter = presenter {
             let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
             let cancelAction = UIAlertAction(title: "Cancel", style: .cancel) { _ in
-                completionHandler(false)
+                reply.send(false)
             }
             let okAction = UIAlertAction(title: "OK", style: .default) { _ in
-                completionHandler(true)
+                reply.send(true)
             }
             alert.addAction(cancelAction)
             alert.addAction(okAction)
             presenter.present(alert, animated: true)
         } else {
-            completionHandler(false)
+            reply.send(false)
         }
     }
     
     func webView(_ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String, defaultText: String?, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (String?) -> Void) {
+        let reply = DialogReply<String?>(fallback: nil, completionHandler)
         let presenter = topPresentedController()
         if let presenter = presenter {
             let alert = UIAlertController(title: nil, message: prompt, preferredStyle: .alert)
@@ -340,17 +343,17 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
                 textField.text = defaultText
             }
             let cancelAction = UIAlertAction(title: "Cancel", style: .cancel) { _ in
-                completionHandler(nil)
+                reply.send(nil)
             }
-            let okAction = UIAlertAction(title: "OK", style: .default) { _ in
-                let text = alert.textFields?.first?.text
-                completionHandler(text ?? "")
+            let okAction = UIAlertAction(title: "OK", style: .default) { [weak alert] _ in
+                let text = alert?.textFields?.first?.text
+                reply.send(text ?? "")
             }
             alert.addAction(cancelAction)
             alert.addAction(okAction)
             presenter.present(alert, animated: true)
         } else {
-            completionHandler(nil)
+            reply.send(nil)
         }
     }
     
