@@ -52,7 +52,7 @@ targets:
       path: CstimerApp/Info.plist
       properties:
         CFBundleDisplayName: bsTimer
-        CFBundleShortVersionString: "1.0"
+        CFBundleShortVersionString: "1.0.1"
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Only standard HTTPS/TLS from the system, so no export compliance paperwork.
         ITSAppUsesNonExemptEncryption: false
