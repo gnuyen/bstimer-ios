@@ -505,7 +505,10 @@
 				'.dialogshare:has(.instruction) { top: 50% !important; bottom: auto !important; height: 9em; '
 					+ 'max-height: 90%; transform: translateY(-50%); }\n' +
 				// the Bluetooth timer dialog pads its text with blank lines (<br><br>)
-				'.dialogshare:has(.instruction) .value br { display: none; }';
+				'.dialogshare:has(.instruction) .value br { display: none; }\n' +
+				// done smart-cube scramble moves: csTimer's opacity+blur filter leaves thin magenta
+				// lines on iOS (WebKit drawing glitch); plain opacity fades them the same way
+				'#scrambleTxt .smrtScrDim { filter: none !important; opacity: 0.5; }';
 			document.head.appendChild(style);
 		} catch (err) {
 			console.error('cstimer BLE hide-donate error', err);

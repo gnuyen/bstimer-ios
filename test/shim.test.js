@@ -523,3 +523,12 @@ test('the native side always explains an unavailable Bluetooth, in one alert', (
 	assert.match(dflt, /title = "[^"]+"/);
 	assert.match(dflt, /message = "[^"]+"/);
 });
+
+// Users see thin magenta lines near the scramble while a smart cube scramble is in progress.
+// csTimer greys out the moves already done with `filter: opacity(50%) blur(1px)` on many small
+// rounded boxes inside a scroll box, rebuilt on every turn: a known source of WebKit drawing
+// glitches on iOS. The app fades them with plain opacity instead, without the blur.
+test('done scramble moves fade with plain opacity, not a CSS filter', () => {
+	const css = withStyles().head.children[0].textContent.replace(/\s+/g, ' ');
+	assert.match(css, /#scrambleTxt \.smrtScrDim \{ filter: none !important; opacity: 0\.5; \}/);
+});
