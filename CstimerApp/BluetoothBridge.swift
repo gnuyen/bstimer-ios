@@ -298,7 +298,13 @@ final class BluetoothBridge: NSObject, WKScriptMessageHandlerWithReply, CBCentra
             reject(r, "InvalidStateError", "A device chooser is already open")
             return
         }
-        if central.state != .poweredOn && central.state != .unknown {
+        var bluetoothReady = central.state == .poweredOn || central.state == .unknown
+        #if DEBUG
+        // `-testPicker` (debug only): the simulator has no Bluetooth; open the chooser anyway
+        // so its presentation can be tested.
+        if ProcessInfo.processInfo.arguments.contains("-testPicker") { bluetoothReady = true }
+        #endif
+        if !bluetoothReady && central.state != .poweredOn && central.state != .unknown {
             reject(r, "NotFoundError", "Bluetooth is not available")
             return
         }
@@ -321,7 +327,25 @@ final class BluetoothBridge: NSObject, WKScriptMessageHandlerWithReply, CBCentra
             reject(r, "NotFoundError", "No presenter available")
             return
         }
-        presenter.present(vc, animated: true)
+        var skipPresent = false
+        // `-testPickerFail` (debug only): don't present, to run the recovery path below.
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-testPickerFail") {
+            skipPresent = true
+        }
+        #endif
+        if !skipPresent {
+            presenter.present(vc, animated: true)
+        }
+        // iOS shows nothing (it only logs a warning) when it can't present, e.g. while another
+        // screen is animating or an alert is up. Without this check the request would wait until
+        // the page reloads, and every Connect meanwhile would be refused as "already open".
+        DispatchQueue.main.async { [weak self, weak vc] in
+            guard let self = self, let vc = vc, self.picker === vc else { return }
+            if vc.presentingViewController == nil && !vc.isBeingPresented {
+                self.pickerFailedToShow()
+            }
+        }
         updateScan()
     }
 
@@ -338,6 +362,13 @@ final class BluetoothBridge: NSObject, WKScriptMessageHandlerWithReply, CBCentra
         guard let r = pickerReply else { return }
         endPickerSession()
         reject(r, "NotFoundError", "User cancelled the requestDevice() chooser.")
+    }
+
+    /// The chooser never appeared: end the session so the next Connect works, and tell the page.
+    private func pickerFailedToShow() {
+        guard let r = pickerReply else { return }
+        endPickerSession()
+        reject(r, "NotFoundError", "The device chooser couldn't open. Try again.")
     }
 
     private func endPickerSession() {
