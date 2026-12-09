@@ -34,6 +34,8 @@ final class BluetoothBridge: NSObject, WKScriptMessageHandlerWithReply, CBCentra
     private var lastAdvert: [UUID: (event: [String: Any], at: Date)] = [:]
     /// Devices whose services were discovered on the current connection.
     private var servicesDiscovered: Set<UUID> = []
+    /// Devices connected now; the page is told "disconnected" once per connection.
+    private var connected: Set<UUID> = []
 
     /// Devices the user picked in the chooser; only these may be used, as in Web Bluetooth.
     /// Kept across page reloads (cstimer reconnects to the same device); cleared when the app quits.
@@ -382,6 +384,10 @@ final class BluetoothBridge: NSObject, WKScriptMessageHandlerWithReply, CBCentra
 
     private func handleConnect(_ body: [String: Any], _ r: @escaping Reply) {
         guard let id = authorizedID(body, r) else { return }
+        if central.state != .poweredOn {
+            reject(r, "NetworkError", "Bluetooth is off")
+            return
+        }
         var p = peripherals[id]
         if p == nil {
             p = central.retrievePeripherals(withIdentifiers: [id]).first
@@ -417,7 +423,7 @@ final class BluetoothBridge: NSObject, WKScriptMessageHandlerWithReply, CBCentra
 
     private func handleDisconnect(_ body: [String: Any], _ r: @escaping Reply) {
         guard let id = authorizedID(body, r) else { return }
-        if let p = peripherals[id] {
+        if central.state == .poweredOn, let p = peripherals[id] {
             central.cancelPeripheralConnection(p)
         }
         resolve(r)
@@ -676,6 +682,16 @@ final class BluetoothBridge: NSObject, WKScriptMessageHandlerWithReply, CBCentra
     // MARK: - CBCentralManagerDelegate
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        // Turning Bluetooth off disconnects every device, but iOS reports no disconnects.
+        if central.state != .poweredOn && central.state != .unknown {
+            for id in Set(peripherals.keys).union(connected).union(connectWaiters.keys) {
+                dropConnection(id, error: nil, reason: "Bluetooth is off")
+            }
+            // Below poweredOff, Apple says CBPeripheral objects become invalid: retrieve them again.
+            if central.state.rawValue < CBManagerState.poweredOff.rawValue {
+                peripherals = [:]
+            }
+        }
         if central.state != .unknown && central.state != .resetting {
             let waiters = availabilityWaiters
             availabilityWaiters = []
@@ -742,6 +758,7 @@ final class BluetoothBridge: NSObject, WKScriptMessageHandlerWithReply, CBCentra
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         peripheral.delegate = self
         let id = peripheral.identifier
+        connected.insert(id)
         servicesDiscovered.remove(id)
         connectAttempt[id] = nil
         let waiters = connectWaiters[id] ?? []
@@ -762,38 +779,45 @@ final class BluetoothBridge: NSObject, WKScriptMessageHandlerWithReply, CBCentra
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
-        let id = peripheral.identifier
+        dropConnection(peripheral.identifier, error: error, reason: "Device disconnected")
+    }
+
+    /// Fails everything waiting on the device and tells the page it disconnected (once per connection).
+    /// Used when iOS reports a disconnect, and when Bluetooth turns off (iOS then reports none).
+    private func dropConnection(_ id: UUID, error: Error?, reason: String) {
         let prefix = "\(id.uuidString)|"
         for key in readWaiters.keys where key.hasPrefix(prefix) {
             let waiters = readWaiters[key] ?? []
             readWaiters[key] = nil
-            for w in waiters { reject(w, "NetworkError", "Device disconnected") }
+            for w in waiters { reject(w, "NetworkError", reason) }
         }
         for key in writeWaiters.keys where key.hasPrefix(prefix) {
             let waiters = writeWaiters[key] ?? []
             writeWaiters[key] = nil
-            for w in waiters { reject(w, "NetworkError", "Device disconnected") }
+            for w in waiters { reject(w, "NetworkError", reason) }
         }
         for key in notifyWaiters.keys where key.hasPrefix(prefix) {
             let waiters = notifyWaiters[key] ?? []
             notifyWaiters[key] = nil
-            for w in waiters { reject(w, "NetworkError", "Device disconnected") }
+            for w in waiters { reject(w, "NetworkError", reason) }
         }
         for key in charWaiters.keys where key.hasPrefix(prefix) {
             let waiters = charWaiters[key] ?? []
             charWaiters[key] = nil
-            for w in waiters { w(error ?? Self.bridgeError("Device disconnected")) }
+            for w in waiters { w(error ?? Self.bridgeError(reason)) }
         }
         let svcWaiters = serviceWaiters[id] ?? []
         serviceWaiters[id] = nil
-        for w in svcWaiters { w(error ?? Self.bridgeError("Device disconnected")) }
+        for w in svcWaiters { w(error ?? Self.bridgeError(reason)) }
         servicesDiscovered.remove(id)
         connectAttempt[id] = nil
         let connWaiters = connectWaiters[id] ?? []
         connectWaiters[id] = nil
-        for w in connWaiters { reject(w, "NetworkError", "Device disconnected") }
+        for w in connWaiters { reject(w, "NetworkError", reason) }
 
-        emit(["type": "disconnected", "deviceId": id.uuidString])
+        if connected.remove(id) != nil {
+            emit(["type": "disconnected", "deviceId": id.uuidString])
+        }
     }
 
     // MARK: - CBPeripheralDelegate
